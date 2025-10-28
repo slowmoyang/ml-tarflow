@@ -101,7 +101,6 @@ class MetaBlock(torch.nn.Module):
         num_layers: int = 1,
         head_dim: int = 64,
         expansion: int = 4,
-        nvp: bool = True,
         num_classes: int = 0,
     ):
         super().__init__()
@@ -114,8 +113,7 @@ class MetaBlock(torch.nn.Module):
         self.attn_blocks = torch.nn.ModuleList(
             [AttentionBlock(channels, head_dim, expansion) for _ in range(num_layers)]
         )
-        self.nvp = nvp
-        output_dim = in_channels * 2 if nvp else in_channels
+        output_dim = in_channels * 2
         self.proj_out = torch.nn.Linear(channels, output_dim)
         self.proj_out.weight.data.fill_(0.0)
         self.permutation = permutation
@@ -142,11 +140,7 @@ class MetaBlock(torch.nn.Module):
         x = self.proj_out(x)
         x = torch.cat([torch.zeros_like(x[:, :1]), x[:, :-1]], dim=1)
 
-        if self.nvp:
-            xa, xb = x.chunk(2, dim=-1)
-        else:
-            xb = x
-            xa = torch.zeros_like(x)
+        xa, xb = x.chunk(2, dim=-1)
 
         scale = (-xa.float()).exp().type(xa.dtype)
         return self.permutation((x_in - xb) * scale, inverse=True), -xa.mean(dim=[1, 2])
@@ -172,11 +166,7 @@ class MetaBlock(torch.nn.Module):
             x = block(x, attn_temp=attn_temp, which_cache=which_cache)  # here we use kv caching, so no attn_mask
         x = self.proj_out(x)
 
-        if self.nvp:
-            xa, xb = x.chunk(2, dim=-1)
-        else:
-            xb = x
-            xa = torch.zeros_like(x)
+        xa, xb = x.chunk(2, dim=-1)
         return xa, xb
 
     def set_sample_mode(self, flag: bool = True):
@@ -219,8 +209,6 @@ class MetaBlock(torch.nn.Module):
 
 
 class Model(torch.nn.Module):
-    VAR_LR: float = 0.1
-    var: torch.Tensor
 
     def __init__(
         self,
@@ -230,7 +218,6 @@ class Model(torch.nn.Module):
         channels: int,
         num_blocks: int,
         layers_per_block: int,
-        nvp: bool = True,
         num_classes: int = 0,
     ):
         super().__init__()
@@ -248,13 +235,10 @@ class Model(torch.nn.Module):
                     self.num_patches,
                     permutations[i % 2],
                     layers_per_block,
-                    nvp=nvp,
                     num_classes=num_classes,
                 )
             )
         self.blocks = torch.nn.ModuleList(blocks)
-        # prior for nvp mode should be all ones, but needs to be learnd for the vp mode
-        self.register_buffer('var', torch.ones(self.num_patches, in_channels * patch_size**2))
 
     def patchify(self, x: torch.Tensor) -> torch.Tensor:
         """Convert an image (N,C',H,W) to a sequence of patches (N,T,C')"""
@@ -278,9 +262,6 @@ class Model(torch.nn.Module):
             outputs.append(x)
         return x, outputs, logdets
 
-    def update_prior(self, z: torch.Tensor):
-        z2 = (z**2).mean(dim=0)
-        self.var.lerp_(z2.detach(), weight=self.VAR_LR)
 
     def get_loss(self, z: torch.Tensor, logdets: torch.Tensor):
         return 0.5 * z.pow(2).mean() - logdets.mean()
@@ -296,7 +277,6 @@ class Model(torch.nn.Module):
         return_sequence: bool = False,
     ) -> torch.Tensor | list[torch.Tensor]:
         seq = [self.unpatchify(x)]
-        x = x * self.var.sqrt()
         for block in reversed(self.blocks):
             x = block.reverse(x, y, guidance, guide_what, attn_temp, annealed_guidance)
             seq.append(self.unpatchify(x))

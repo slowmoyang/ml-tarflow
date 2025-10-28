@@ -64,7 +64,6 @@ def main(args):
         channels=args.channels,
         num_blocks=args.blocks,
         layers_per_block=args.layers_per_block,
-        nvp=args.nvp,
         num_classes=num_classes,
     ).to('cuda')
     optimizer = torch.optim.AdamW(model.parameters(), betas=(0.9, 0.95), lr=args.lr, weight_decay=1e-4)
@@ -126,8 +125,6 @@ def main(args):
                 y = None
             optimizer.zero_grad()
             loss, (z, outputs, logdets) = compute_loss(x, y)
-            if not args.nvp:
-                model.update_prior(dist.gather_concat(z.detach().square().mean(dim=0, keepdim=True).sqrt()))
             dist.barrier()
             scaler.scale(loss).backward()
             scaler.step(optimizer)
@@ -193,7 +190,6 @@ if __name__ == '__main__':
     parser.add_argument('--sample_batch_size', default=256, type=int, help='Batch size for drawing samples')
     parser.add_argument('--resume', default='', type=str, help='path for checkpoint to resume training from')
 
-    parser.add_argument('--nvp', default=True, action=argparse.BooleanOptionalAction, help='Whether to use the non volume preserving version')
     parser.add_argument(
         '--compile', default=False, action=argparse.BooleanOptionalAction, help='Whether to use torch.compile, expect the first epoch to be slow when enabled'
     )
