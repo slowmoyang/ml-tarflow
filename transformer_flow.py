@@ -181,7 +181,6 @@ class MetaBlock(torch.nn.Module):
         x: torch.Tensor,
         y: torch.Tensor | None = None,
         guidance: float = 0,
-        guide_what: str = 'ab',
         attn_temp: float = 1.0,
         annealed_guidance: bool = False,
     ) -> torch.Tensor:
@@ -191,16 +190,14 @@ class MetaBlock(torch.nn.Module):
         T = x.size(1)
         for i in range(x.size(1) - 1):
             za, zb = self.reverse_step(x, pos_embed, i, y, which_cache='cond')
-            if guidance > 0 and guide_what:
+            if guidance > 0:
                 za_u, zb_u = self.reverse_step(x, pos_embed, i, None, attn_temp=attn_temp, which_cache='uncond')
                 if annealed_guidance:
                     g = (i + 1) / (T - 1) * guidance
                 else:
                     g = guidance
-                if 'a' in guide_what:
-                    za = za + g * (za - za_u)
-                if 'b' in guide_what:
-                    zb = zb + g * (zb - zb_u)
+                za = za + g * (za - za_u)
+                zb = zb + g * (zb - zb_u)
 
             scale = za[:, 0].float().exp().type(za.dtype)  # get rid of the sequence dimension
             x[:, i + 1] = x[:, i + 1] * scale + zb[:, 0]
@@ -271,14 +268,13 @@ class Model(torch.nn.Module):
         x: torch.Tensor,
         y: torch.Tensor | None = None,
         guidance: float = 0,
-        guide_what: str = 'ab',
         attn_temp: float = 1.0,
         annealed_guidance: bool = False,
         return_sequence: bool = False,
     ) -> torch.Tensor | list[torch.Tensor]:
         seq = [self.unpatchify(x)]
         for block in reversed(self.blocks):
-            x = block.reverse(x, y, guidance, guide_what, attn_temp, annealed_guidance)
+            x = block.reverse(x, y, guidance, attn_temp, annealed_guidance)
             seq.append(self.unpatchify(x))
         x = self.unpatchify(x)
 
