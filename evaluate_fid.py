@@ -41,7 +41,6 @@ def main(args):
         channels=args.channels,
         num_blocks=args.blocks,
         layers_per_block=args.layers_per_block,
-        nvp=args.nvp,
         num_classes=num_classes,
     ).cuda()
     for p in model.parameters():
@@ -132,7 +131,6 @@ if __name__ == '__main__':
     parser.add_argument('--blocks', default=4, type=int, help='Number of autoregressive flow blocks')
     parser.add_argument('--layers_per_block', default=8, type=int, help='Depth per flow block')
     parser.add_argument('--noise_std', default=0.05, type=float, help='Input noise standard deviation')
-    parser.add_argument('--nvp', default=True, action=argparse.BooleanOptionalAction, help='Whether to use the non volume preserving version')
     parser.add_argument('--cfg', default=0, type=float, help='Guidance weight for sampling, 0 is no guidance. For conditional models consider the range in [1, 3]')
     parser.add_argument('--attn_temp', default=1.0, type=float, help='Attention temperature for unconditional guidance, enabled when not 1 (eg, 0.5, 1.5)')
     parser.add_argument('--batch_size', default=1024, type=int, help='Batch size for drawing samples')

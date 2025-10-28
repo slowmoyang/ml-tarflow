@@ -46,7 +46,6 @@ def main(args):
         channels=args.channels,
         num_blocks=args.blocks,
         layers_per_block=args.layers_per_block,
-        nvp=args.nvp,
         num_classes=args.num_classes,
     ).to(device)
 
@@ -100,7 +99,6 @@ if __name__ == "__main__":
     parser.add_argument("--channels", default=768, type=int)
     parser.add_argument("--blocks", default=8, type=int)
     parser.add_argument("--layers_per_block", default=8, type=int)
-    parser.add_argument("--nvp", default=1, type=int)
     parser.add_argument("--batch_size", default=500, type=int)
 
     args = parser.parse_args()
