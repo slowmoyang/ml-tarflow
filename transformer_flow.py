@@ -40,7 +40,7 @@ class Attention(torch.nn.Module):
         self.v_cache: dict[str, list[torch.Tensor]] = {'cond': [], 'uncond': []}
 
     def forward(
-        self, x: torch.Tensor, mask: torch.Tensor | None = None, temp: float = 1.0, which_cache: str = 'cond'
+        self, x: torch.Tensor, mask: torch.Tensor | None = None, which_cache: str = 'cond'
     ) -> torch.Tensor:
         B, T, C = x.size()
         x = self.norm(x.float()).type(x.dtype)
@@ -52,7 +52,7 @@ class Attention(torch.nn.Module):
             k = torch.cat(self.k_cache[which_cache], dim=2)  # note that sequence dimension is now 2
             v = torch.cat(self.v_cache[which_cache], dim=2)
 
-        scale = self.sqrt_scale**2 / temp
+        scale = self.sqrt_scale**2
         if mask is not None:
             mask = mask.bool()
         x = torch.nn.functional.scaled_dot_product_attention(q, k, v, attn_mask=mask, scale=scale)
@@ -82,9 +82,9 @@ class AttentionBlock(torch.nn.Module):
         self.mlp = MLP(channels, expansion)
 
     def forward(
-        self, x: torch.Tensor, attn_mask: torch.Tensor | None = None, attn_temp: float = 1.0, which_cache: str = 'cond'
+        self, x: torch.Tensor, attn_mask: torch.Tensor | None = None, which_cache: str = 'cond'
     ) -> torch.Tensor:
-        x = x + self.attention(x, attn_mask, attn_temp, which_cache)
+        x = x + self.attention(x, attn_mask, which_cache)
         x = x + self.mlp(x)
         return x
 
@@ -122,8 +122,11 @@ class MetaBlock(torch.nn.Module):
     def forward(self, x: torch.Tensor, y: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor]:
         x = self.permutation(x)
         pos_embed = self.permutation(self.pos_embed, dim=0)
+
         x_in = x
+
         x = self.proj_in(x) + pos_embed
+
         if self.class_embed is not None:
             if y is not None:
                 if (y < 0).any():
@@ -137,7 +140,9 @@ class MetaBlock(torch.nn.Module):
 
         for block in self.attn_blocks:
             x = block(x, self.attn_mask)
+
         x = self.proj_out(x)
+
         x = torch.cat([torch.zeros_like(x[:, :1]), x[:, :-1]], dim=1)
 
         xa, xb = x.chunk(2, dim=-1)
@@ -151,7 +156,6 @@ class MetaBlock(torch.nn.Module):
         pos_embed: torch.Tensor,
         i: int,
         y: torch.Tensor | None = None,
-        attn_temp: float = 1.0,
         which_cache: str = 'cond',
     ) -> tuple[torch.Tensor, torch.Tensor]:
         x_in = x[:, i : i + 1]  # get i-th patch but keep the sequence dimension
@@ -163,7 +167,7 @@ class MetaBlock(torch.nn.Module):
                 x = x + self.class_embed.mean(dim=0)
 
         for block in self.attn_blocks:
-            x = block(x, attn_temp=attn_temp, which_cache=which_cache)  # here we use kv caching, so no attn_mask
+            x = block(x, which_cache=which_cache)  # here we use kv caching, so no attn_mask
         x = self.proj_out(x)
 
         xa, xb = x.chunk(2, dim=-1)
@@ -181,7 +185,6 @@ class MetaBlock(torch.nn.Module):
         x: torch.Tensor,
         y: torch.Tensor | None = None,
         guidance: float = 0,
-        attn_temp: float = 1.0,
         annealed_guidance: bool = False,
     ) -> torch.Tensor:
         x = self.permutation(x)
@@ -191,7 +194,7 @@ class MetaBlock(torch.nn.Module):
         for i in range(x.size(1) - 1):
             za, zb = self.reverse_step(x, pos_embed, i, y, which_cache='cond')
             if guidance > 0:
-                za_u, zb_u = self.reverse_step(x, pos_embed, i, None, attn_temp=attn_temp, which_cache='uncond')
+                za_u, zb_u = self.reverse_step(x, pos_embed, i, None, which_cache='uncond')
                 if annealed_guidance:
                     g = (i + 1) / (T - 1) * guidance
                 else:
@@ -268,17 +271,9 @@ class Model(torch.nn.Module):
         x: torch.Tensor,
         y: torch.Tensor | None = None,
         guidance: float = 0,
-        attn_temp: float = 1.0,
         annealed_guidance: bool = False,
-        return_sequence: bool = False,
     ) -> torch.Tensor | list[torch.Tensor]:
-        seq = [self.unpatchify(x)]
         for block in reversed(self.blocks):
-            x = block.reverse(x, y, guidance, attn_temp, annealed_guidance)
-            seq.append(self.unpatchify(x))
+            x = block.reverse(x, y, guidance, annealed_guidance)
         x = self.unpatchify(x)
-
-        if not return_sequence:
-            return x
-        else:
-            return seq
+        return x

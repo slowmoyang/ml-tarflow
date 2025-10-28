@@ -73,7 +73,7 @@ def main(args):
             y = None
         while True:
             with torch.inference_mode(), torch.autocast(device_type='cuda', dtype=torch.bfloat16):
-                samples = model.reverse(noise, y, args.cfg, attn_temp=args.attn_temp, annealed_guidance=True)
+                samples = model.reverse(noise, y, args.cfg, annealed_guidance=True)
                 assert isinstance(samples, torch.Tensor)
 
             if args.self_denoising_lr > 0:
@@ -132,7 +132,6 @@ if __name__ == '__main__':
     parser.add_argument('--layers_per_block', default=8, type=int, help='Depth per flow block')
     parser.add_argument('--noise_std', default=0.05, type=float, help='Input noise standard deviation')
     parser.add_argument('--cfg', default=0, type=float, help='Guidance weight for sampling, 0 is no guidance. For conditional models consider the range in [1, 3]')
-    parser.add_argument('--attn_temp', default=1.0, type=float, help='Attention temperature for unconditional guidance, enabled when not 1 (eg, 0.5, 1.5)')
     parser.add_argument('--batch_size', default=1024, type=int, help='Batch size for drawing samples')
     parser.add_argument('--num_samples', default=50000, type=int, help='Number of total samples to draw')
     parser.add_argument('--self_denoising_lr', default=1.0, type=float, help='Learning rate multiplier for denoising, 1 is the theoretical optimal one')
